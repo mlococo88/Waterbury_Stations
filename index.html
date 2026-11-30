@@ -1951,16 +1951,20 @@ Open: confirm 10 in casing with geotech."></textarea>
         body.insertBefore(bar, body.firstChild); bindBody(body); return;
       }
       const v = eng.state(), pend = v ? v.queue.length : 0, ce = eng.cloudError(), le = eng.lastError();
+      const rows0 = eng.rows(), nNew = rows0.filter(r => r.status === 'cloud-newer').length, nOnly = rows0.filter(r => r.status === 'cloud').length,
+            nLocal = rows0.filter(r => r.status === 'local').length;
       bar.innerHTML = `<span>Cloud sync: <b>${esc(s.owner)}/${esc(s.repo)}</b> (${esc(s.branch)})${checking ? ' · checking GitHub…' : ''}${pend ? ` · ${pend} waiting to upload` : ''}</span>`
-        + `<button type="button" data-ghx="refresh">Sync now</button>` + (own ? `<button type="button" data-ghx="setup">Cloud sync (GitHub)…</button>` : '')
+        + `<button type="button" data-ghx="refresh" title="Uploads what is waiting and checks GitHub for newer versions; it does not replace anything in this browser">Sync now</button>`
+        + ((nNew + nOnly) ? `<button type="button" data-ghx="getall" title="Replace the projects marked GitHub newer with the GitHub version, and download the ones that are only on GitHub">Get all from GitHub (${nNew + nOnly})</button>` : '')
+        + (own ? `<button type="button" data-ghx="setup">Cloud sync (GitHub)…</button>` : '')
         + (ce ? `<span class="spErr" style="margin:0">${esc(ce.message)}</span>` : le ? `<span class="spErr" style="margin:0">${esc(le.message)}</span>` : '')
         + (msg ? `<span class="spErr" style="margin:0">${esc(msg)}</span>` : '')
         + `<span class="spNote" style="margin:0;flex-basis:100%">Autosave is not synced, only named projects. Files: ${esc(eng.folder)}/ in the repository.</span>`;
       body.insertBefore(bar, body.firstChild);
       if (v && !v.asked) {
-        const n = store().list().length;
+        const n = nLocal;   // only the projects GitHub does not have yet: uploading older copies of the others would only make conflict copies
         if (n) { const a = document.createElement('div'); a.className = 'spGhAsk'; a.setAttribute('data-sp', 'gh-ask');
-          a.innerHTML = `First sync of this tool on this device: upload the ${n} project${n > 1 ? 's' : ''} saved in this browser to GitHub? Nothing in this browser is deleted or changed. <button type="button" data-ghx="upall">Upload all</button><button type="button" data-ghx="skip">Not now</button>`;
+          a.innerHTML = `First sync of this tool on this device: upload the ${n} project${n > 1 ? 's' : ''} saved in this browser that ${n > 1 ? 'are' : 'is'} not on GitHub yet? Nothing in this browser is deleted or changed. <button type="button" data-ghx="upall">Upload all</button><button type="button" data-ghx="skip">Not now</button>`;
           bar.after(a); }
       }
       const rows = eng.rows(), byName = new Map(rows.map(r => [r.name, r]));
@@ -2006,6 +2010,17 @@ Open: confirm 10 in casing with geotech."></textarea>
         if (a === 'refresh') { msg = ''; shown(ui); return; }
         if (a === 'upall') { run(eng.uploadAll().then(r => r.ok === false ? r : eng.refreshCloud())); return; }
         if (a === 'skip') { eng.skipFirst(); redraw(); return; }
+        if (a === 'getall') {
+          const rs = eng.rows(), nw = rs.filter(r => r.status === 'cloud-newer').map(r => r.name), on = rs.filter(r => r.status === 'cloud').map(r => r.name);
+          if (!nw.length && !on.length) return;
+          if (!confirm(`Get the latest from GitHub?\n\n${nw.length ? `Replace ${nw.length} project${nw.length > 1 ? 's' : ''} in this browser with the newer GitHub version:\n  ${nw.join('\n  ')}\n` : ''}${on.length ? `\nDownload ${on.length} project${on.length > 1 ? 's' : ''} that ${on.length > 1 ? 'are' : 'is'} only on GitHub:\n  ${on.join('\n  ')}\n` : ''}\nThe versions in this browser are the last ones synced, so they are also in the GitHub history. Conflicts are left for you to decide one by one.`)) return;
+          run((async () => { let last = { ok: true };
+            for (const n of nw) { const r = await eng.useCloud(n); if (r && r.ok === false) last = r; }
+            for (const n of on) { const r = await eng.download(n, false); if (r && r.ok === false) last = r; }
+            eng.skipFirst(); return last; })(),
+            () => { const cur = typeof CURNAME !== 'undefined' ? CURNAME : null; if (cur && nw.indexOf(cur) >= 0 && ctx.open) ctx.open(cur); });
+          return;
+        }
         if (a === 'up') { run(eng.upload(name).then(r => r.ok === false ? r : eng.refreshCloud())); return; }
         if (a === 'get') { run(eng.download(name, false)); return; }
         if (a === 'open') { run(eng.download(name, false), r => { if (r && r.ok && ctx.open(name) !== false && ui && ui.close) ui.close(); }); return; }
