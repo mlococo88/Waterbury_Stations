@@ -2008,7 +2008,10 @@ Open: confirm 10 in casing with geotech."></textarea>
         const b = e.target.closest('[data-ghx]'); if (!b) return; const a = b.dataset.ghx, name = decodeURIComponent(b.dataset.n || '');
         if (a === 'setup') { settingsDialog(ctx.storage, () => { shown(ui); }); return; }
         if (a === 'refresh') { msg = ''; shown(ui); return; }
-        if (a === 'upall') { run(eng.uploadAll().then(r => r.ok === false ? r : eng.refreshCloud())); return; }
+        if (a === 'upall') {   // only the projects GitHub does not have: older copies of the others would just become conflicts
+          const loc = eng.rows().filter(r => r.status === 'local').map(r => r.name);
+          run((async () => { let last = { ok: true }; for (const n of loc) { const r = await eng.upload(n); if (r && r.ok === false) last = r; }
+            eng.skipFirst(); return last.ok === false ? last : eng.refreshCloud(); })()); return; }
         if (a === 'skip') { eng.skipFirst(); redraw(); return; }
         if (a === 'getall') {
           const rs = eng.rows(), nw = rs.filter(r => r.status === 'cloud-newer').map(r => r.name), on = rs.filter(r => r.status === 'cloud').map(r => r.name);
