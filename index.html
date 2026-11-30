@@ -363,8 +363,9 @@
       <h2 class="sec">Superstructure Stack</h2>
       <fieldset>
         <legend>platform surface down to the cap</legend>
-        <label>Deck panel thickness <span class="unit">(in)</span></label>
-        <input type="text" id="s_panel_in" value="3" title="Top of platform down to top of beam. Inches; fractions like 3 1/2 are fine.">
+        <label>Deck panel + shim <span class="unit">(in)</span></label>
+        <input type="text" id="s_panel_in" value="3" title="Top of platform down to top of beam: the FRP panel plus the neoprene shim between the panel and the beam (e.g. 7&quot; FRP + 1/4&quot; shim = 7.25). Inches; fractions like 7 1/4 are fine.">
+        <p class="note" style="margin:2px 0 6px;">Includes the neoprene shim between the FRP panel and the beam (7" FRP + &frac14;" shim = 7&frac14;").</p>
         <label>Cap top</label>
         <select id="s_capmode">
           <option value="level">Level &mdash; one elevation, masonry plate makes up the difference</option>
@@ -3592,7 +3593,7 @@ function drawSection(id, sta, showStruct, bent){
       if(C.ped) s+=dimH(eOff+B.pedOff-C.pedW/2, eOff+B.pedOff+C.pedW/2, TY(B.pedTop)-26, ftin(C.pedW), TY(B.pedTop));
     }
     // notes
-    s+=lead(eOff+C.W*0.45, ENG.surfElev(sta,C.W*0.45), 0, -34, 'PLATFORM PANEL '+ftin(C.panel));
+    s+=lead(eOff+C.W*0.45, ENG.surfElev(sta,C.W*0.45), 0, -34, 'FRP PANEL + SHIM '+ftin(C.panel));
     if(C.tact>0) s+=lead(eOff+C.tact/2, ENG.surfElev(sta,C.tact/2), -18*mir, -20, 'TACTILE WARNING STRIP');
     if(showStruct && B.rows.length){
       const r0=B.rows[0];
@@ -4752,7 +4753,7 @@ function openPop3(o){
   } else if(o.t==='plat'){
     title='Platform'; sub=formatStation(C.sta0)+' to '+formatStation(C.sta1);
     const zs=[]; for(let i=0;i<=40;i++){ const st=C.sta0+(C.sta1-C.sta0)*i/40; zs.push(ENG.edgeElev(st),ENG.surfElev(st,C.W)); }
-    h+=kv([['Limits',formatStation(C.sta0)+' to '+formatStation(C.sta1)],['Length',ftin(Math.abs(C.sta1-C.sta0))],['Width',ftin(C.W)],['Panel',(C.panel*12).toFixed(2)+'"'],
+    h+=kv([['Limits',formatStation(C.sta0)+' to '+formatStation(C.sta1)],['Length',ftin(Math.abs(C.sta1-C.sta0))],['Width',ftin(C.W)],['Panel + shim',(C.panel*12).toFixed(2)+'"'],
       ['Top of platform, edge (begin / end)',f3(ENG.edgeElev(C.sta0))+' / '+f3(ENG.edgeElev(C.sta1))],['Top of platform, back (begin / end)',f3(ENG.surfElev(C.sta0,C.W))+' / '+f3(ENG.surfElev(C.sta1,C.W))],
       ['Highest / lowest',f3(Math.max(...zs))+' / '+f3(Math.min(...zs))]]);
     const st=(C.sta0+C.sta1)/2; h+=svgBox('0 0 1100 640'); draw=()=>drawSection('svg_pop', st, true, null);
@@ -6576,7 +6577,7 @@ function buildCalcs(){
   b.rows.forEach(r=>{
     sub(t4, `${r.lab}${r.sec.name?' \u00b7 '+r.sec.name:''} at ${n(r.off,4)} ft back from the edge${r.anchor?'  \u2605 anchor beam':''}`);
     add(t4,'Top of platform here',['Z_{top}','Z_{edge} + s_{x}w',`${n(b.edgeElev)} + (${n(slp,5)})(${n(r.off,4)})`, n(r.zP)]);
-    add(t4,'Top of beam',['Z_{tb}','Z_{top} - t_{p}',`${n(r.zP)} - ${n(C.panel,4)}`, n(r.topB)],`deck panel ${(C.panel*12).toFixed(2)} in`);
+    add(t4,'Top of beam',['Z_{tb}','Z_{top} - t_{p}',`${n(r.zP)} - ${n(C.panel,4)}`, n(r.topB)],`FRP panel plus the neoprene shim under it, ${(C.panel*12).toFixed(2)} in`);
     add(t4,'Bottom of beam',['Z_{bb}','Z_{tb} - d_{b}',`${n(r.topB)} - ${n(r.depth,4)}`, n(r.botB)],`section depth ${(r.depth*12).toFixed(2)} in`);
     add(t4,'Cap top this beam needs',['Z_{cap,req}','Z_{bb} - (t_{s}+t_{e}+t_{m})',
       `${n(r.botB)} - (${n(C.sole,4)}+${n(C.elast,4)}+${n(C.masAnchor,4)})`, n(r.need)],
