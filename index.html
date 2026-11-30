@@ -739,10 +739,10 @@ Open: confirm 10 in casing with geotech."></textarea>
 <!-- ============ TAB 6: 3D ============ -->
 <section class="tabpane" id="pane-v3d" role="tabpanel">
   <h2 class="sec">The whole structure</h2>
-  <p class="note" style="margin-bottom:12px;">Everything the model knows about, drawn from the same geometry as the tables. Drag to orbit, scroll to zoom.</p>
+  <p class="note" style="margin-bottom:12px;">Everything the model knows about, drawn from the same geometry as the tables. Drag to orbit; right-drag (or Shift+drag) to pan; scroll to zoom toward the cursor; double-click a part to turn about it, double-click empty space to go back to the whole model. Click a part for its details.</p>
   <div class="svgcard">
     <div class="cap"><span>3D view</span><span class="note" id="v3d_note"></span>
-      <span class="gctrl"><button id="v3d_reset" class="sm ghost">Reset view</button></span></div>
+      <span class="gctrl"><button class="sm ghost" data-v3view="plan" title="Straight down">Plan</button><button class="sm ghost" data-v3view="iso" title="From above, on the track side">Iso</button><button class="sm ghost" data-v3view="track" title="From the track, looking at the platform edge">From track</button><button class="sm ghost" data-v3view="back" title="From behind the platform">From back</button><button class="sm ghost" data-v3view="up" title="Looking up-station">Up-station</button><button class="sm ghost" data-v3view="down" title="Looking down-station">Down-station</button><button id="v3d_reset" class="sm ghost">Reset view</button></span></div>
     <svg id="svg_3d" viewBox="0 0 1200 620" style="cursor:grab;"></svg>
     <div id="pop3" class="pop3" hidden>
       <div class="pop3-head"><strong id="pop3_title"></strong><span id="pop3_sub" class="note"></span><span style="flex:1"></span>
@@ -752,8 +752,8 @@ Open: confirm 10 in casing with geotech."></textarea>
     <div style="padding:10px 12px; border-top:1px solid var(--graphite);">
       <div class="row4">
         <div><label>Rotation <span class="unit">(&deg;)</span></label><input type="range" id="v3d_az" min="-180" max="180" value="34" step="1"></div>
-        <div><label>Elevation <span class="unit">(&deg;)</span></label><input type="range" id="v3d_el" min="2" max="85" value="24" step="1"></div>
-        <div><label>Zoom</label><input type="range" id="v3d_zoom" min="40" max="400" value="100" step="1"></div>
+        <div><label>Elevation <span class="unit">(&deg;)</span></label><input type="range" id="v3d_el" min="2" max="90" value="24" step="1"></div>
+        <div><label>Zoom</label><input type="range" id="v3d_zoom" min="40" max="2000" value="100" step="1"></div>
         <div><label>Pile stub shown <span class="unit">(ft)</span></label><input type="range" id="v3d_pile" min="0" max="20" value="5" step="1"></div>
       </div>
       <div class="row4">
@@ -3763,7 +3763,11 @@ function drawFramePlan(){
    Painter's-algorithm renderer over the same geometry the tables use:
    sweep a cross-section along stations, shade by face normal, sort by depth.
    ============================================================ */
-const CAM={az:34, el:24, zoom:1, dragging:false};
+/* Camera: turntable orbit about a pivot (the model's centre, or a part picked by double-click), a screen pan
+   (panX/panY in viewBox units) and a zoom. The scale is fixed by the model's size, not by what is on screen, so it
+   stays steady while orbiting; scroll zooms toward the cursor. */
+const CAM={az:34, el:24, zoom:1, dragging:false, mode:null, pivot:null, panX:0, panY:0, kB:null};
+let OBJ3C=[];
 const COL3={ plat:[168,196,198], panel:[136,166,169], beam:[64,68,74], cap:[150,146,136],
              pile:[156,72,44], rail:[62,74,85], ped:[132,128,118],
              ground:[176,166,140], tact:[186,112,80], col:[92,98,106],
@@ -3986,11 +3990,15 @@ function draw3D(){
   if(!faces.length){ svg.innerHTML=''; return; }
 
   // ---- project ----
-  let cx=0,cy=0,cz=0,n=0, R=0;
-  faces.forEach(f=>f.p.forEach(q=>{ cx+=q.x; cy+=q.y; cz+=q.z; n++; }));
-  cx/=n; cy/=n; cz/=n;
+  let cx=0,cy=0,cz=0,n=0, R=0, Rp=0;
+  { let a=[Infinity,Infinity,Infinity], b=[-Infinity,-Infinity,-Infinity];   // centre of the bounding box (the model's middle)
+    faces.forEach(f=>f.p.forEach(q=>{ a=[Math.min(a[0],q.x),Math.min(a[1],q.y),Math.min(a[2],q.z)]; b=[Math.max(b[0],q.x),Math.max(b[1],q.y),Math.max(b[2],q.z)]; n++; }));
+    cx=(a[0]+b[0])/2; cy=(a[1]+b[1])/2; cz=(a[2]+b[2])/2; }
   faces.forEach(f=>f.p.forEach(q=>{ R=Math.max(R,Math.hypot(q.x-cx,q.y-cy,(q.z-cz)*VX)); }));
-  const dist=Math.max(R*2.4,1);
+  const R0=R;
+  if(CAM.pivot){ const P=CAM.pivot; cx=P.x; cy=P.y; cz=P.z;
+    faces.forEach(f=>f.p.forEach(q=>{ Rp=Math.max(Rp,Math.hypot(q.x-cx,q.y-cy,(q.z-cz)*VX)); })); }
+  const dist=Math.max(R0*2.4,Rp*1.25,1);
   const az=CAM.az*DEG, el=CAM.el*DEG;
   const ca=Math.cos(az), sa=Math.sin(az), ce=Math.cos(el), se=Math.sin(el);
   const pr=(q)=>{
@@ -4049,8 +4057,10 @@ function draw3D(){
     f.d=0.8*av+0.2*mn; });                       // mostly centroid now that faces are small
   let mnu=Infinity,mxu=-Infinity,mnv=Infinity,mxv=-Infinity;
   faces.forEach(f=>f.q.forEach(q=>{ mnu=Math.min(mnu,q.u); mxu=Math.max(mxu,q.u); mnv=Math.min(mnv,q.v); mxv=Math.max(mxv,q.v); }));
-  const pad=26, k=Math.min((W-2*pad)/Math.max(mxu-mnu,1e-9),(H-2*pad)/Math.max(mxv-mnv,1e-9))*CAM.zoom;
-  const ox=W/2-((mnu+mxu)/2)*k, oy=H/2+((mnv+mxv)/2)*k;
+  // scale from the model's size (steady while orbiting), the pivot at the centre of the view plus the pan
+  const pad=26, kB=Math.min(W-2*pad,1.6*(H-2*pad))/2*dist/Math.max(R0,1e-9)*0.92, k=kB*CAM.zoom;
+  CAM.kB=kB;
+  const ox=W/2+CAM.panX, oy=H/2+CAM.panY;
 
   // ---- shade and paint back to front ----
   const L=(()=>{ const v=[0.38,-0.52,0.77], m=Math.hypot(...v); return v.map(x=>x/m); })();
@@ -4069,9 +4079,10 @@ function draw3D(){
   faces.sort((a,b)=> a.L!==b.L ? a.L-b.L : b.d-a.d);
   const edges=gb('v3d_edge');
   let out='';
-  OBJ3=[]; const oIdx=new Map();
+  OBJ3=[]; OBJ3C=[]; const oIdx=new Map();
   for(const f of faces){
-    let di=''; if(f.o){ const key=JSON.stringify(f.o); if(!oIdx.has(key)){ oIdx.set(key,OBJ3.length); OBJ3.push(f.o); } di=` data-o="${oIdx.get(key)}"`; }
+    let di=''; if(f.o){ const key=JSON.stringify(f.o); if(!oIdx.has(key)){ oIdx.set(key,OBJ3.length); OBJ3.push(f.o); OBJ3C.push({x:0,y:0,z:0,n:0}); } const oi=oIdx.get(key); di=` data-o="${oi}"`;
+      const cc=OBJ3C[oi]; f.p.forEach(q=>{ cc.x+=q.x; cc.y+=q.y; cc.z+=q.z; cc.n++; }); }
     const A=f.p[0],Bp=f.p[1],Cp=f.p[2];
     const ux=Bp.x-A.x, uy=Bp.y-A.y, uz=Bp.z-A.z, vx=Cp.x-A.x, vy=Cp.y-A.y, vz=Cp.z-A.z;
     let nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
@@ -4110,22 +4121,50 @@ function bind3D(){
   ['v3d_pile','v3d_vx','v3d_w0','v3d_w1','v3d_gop','v3d_plat','v3d_tact','v3d_beam','v3d_cap',
    'v3d_pile_s','v3d_ped','v3d_col','v3d_ramp','v3d_rwall','v3d_rail','v3d_grnd','v3d_lab','v3d_edge']
     .forEach(id=>document.getElementById(id).addEventListener('input',draw3D));
-  document.getElementById('v3d_reset').onclick=()=>{ CAM.az=34; CAM.el=24; CAM.zoom=1; sync(); draw3D(); };
+  const home=()=>{ CAM.pivot=null; CAM.panX=0; CAM.panY=0; CAM.zoom=1; };
+  document.getElementById('v3d_reset').onclick=()=>{ CAM.az=34; CAM.el=24; home(); sync(); draw3D(); };
+  // preset views, from the track direction and the side the platform is on at the middle of the window
+  const views=(v)=>{ const C=ENG.C, pA=Math.min(C.sta0,C.sta1), pB=Math.max(C.sta0,C.sta1);
+    const sm=pA+(pB-pA)*(gn('v3d_w0')+gn('v3d_w1'))/200;
+    const a=ENG.platPt(sm-1,0,0), b=ENG.platPt(sm+1,0,0), e=ENG.platPt(sm,0,0), bk=ENG.platPt(sm,C.W||10,0);
+    const tx=b.x-a.x, ty=b.y-a.y, nx=bk.x-e.x, ny=bk.y-e.y;       // up-station; track side toward the back
+    const look=(dx,dy)=>Math.atan2(dx,dy)/DEG;                     // azimuth that looks along (dx,dy)
+    const A={plan:[look(nx,ny),90], up:[look(tx,ty),6], down:[look(-tx,-ty),6], track:[look(nx,ny),6], back:[look(-nx,-ny),6],
+             iso:[look(nx,ny)+(Math.sign(tx*ny-ty*nx)||1)*-40,30]}[v];
+    if(!A) return; CAM.az=((A[0]+540)%360)-180; CAM.el=A[1]; home(); sync(); draw3D(); };
+  document.querySelectorAll('[data-v3view]').forEach(b=>b.onclick=()=>views(b.dataset.v3view));
   let lx=0,ly=0;
-  // a press and release without moving is a click: it picks the component under the cursor
-  let dx0=0, dy0=0, downO=null;
-  svg.addEventListener('mousedown',e=>{ CAM.dragging=true; lx=e.clientX; ly=e.clientY; dx0=e.clientX; dy0=e.clientY;
-    const el=e.target.closest('[data-o]'); downO=el?OBJ3[+el.dataset.o]:null; svg.style.cursor='grabbing'; });
+  // a press and release without moving is a click: it picks the component under the cursor (after a short wait,
+  // so a double-click can centre on the part instead)
+  let dx0=0, dy0=0, downO=null, clickT=null;
+  const vb=()=>{ const r=svg.getBoundingClientRect(); return {r, s:1200/Math.max(r.width,1)}; };
+  svg.addEventListener('contextmenu',e=>e.preventDefault());
+  svg.addEventListener('mousedown',e=>{ e.preventDefault();
+    CAM.dragging=true; CAM.mode=(e.button===1||e.button===2||e.shiftKey)?'pan':'orbit';
+    lx=e.clientX; ly=e.clientY; dx0=e.clientX; dy0=e.clientY;
+    const el=e.target.closest('[data-o]'); downO=el?OBJ3[+el.dataset.o]:null; svg.style.cursor=CAM.mode==='pan'?'move':'grabbing'; });
   svg.addEventListener('mousemove',e=>{ if(CAM.dragging) return; svg.style.cursor=e.target.closest('[data-o]')?'pointer':'grab'; });
-  window.addEventListener('mouseup',e=>{ if(!CAM.dragging) return; CAM.dragging=false; svg.style.cursor='grab';
-    if(Math.hypot(e.clientX-dx0,e.clientY-dy0)<=4){ if(downO) openPop3(downO); else if(POP3) closePop3(); else draw3D(); }
+  window.addEventListener('mouseup',e=>{ if(!CAM.dragging) return; const mode=CAM.mode; CAM.dragging=false; CAM.mode=null; svg.style.cursor='grab';
+    if(mode==='orbit' && Math.hypot(e.clientX-dx0,e.clientY-dy0)<=4){ const o=downO; clearTimeout(clickT);
+      clickT=setTimeout(()=>{ if(o) openPop3(o); else if(POP3) closePop3(); else draw3D(); },230); }
     else draw3D(); });
   window.addEventListener('mousemove',e=>{ if(!CAM.dragging) return;
-    CAM.az=((CAM.az-(e.clientX-lx)*0.4+540)%360)-180;
-    CAM.el=Math.max(2,Math.min(85,CAM.el+(e.clientY-ly)*0.3));
+    if(CAM.mode==='pan'){ const s=vb().s; CAM.panX+=(e.clientX-lx)*s; CAM.panY+=(e.clientY-ly)*s; }
+    else { CAM.az=((CAM.az-(e.clientX-lx)*0.4+540)%360)-180;
+      CAM.el=Math.max(2,Math.min(90,CAM.el+(e.clientY-ly)*0.3)); }
     lx=e.clientX; ly=e.clientY; sync(); draw3D(); });
+  // double-click a part: turn about it and bring it to the centre; on empty space: back to the whole model
+  svg.addEventListener('dblclick',e=>{ e.preventDefault(); clearTimeout(clickT);
+    const el=e.target.closest('[data-o]'), c=el?OBJ3C[+el.dataset.o]:null;
+    if(c&&c.n){ CAM.pivot={x:c.x/c.n,y:c.y/c.n,z:c.z/c.n}; CAM.panX=0; CAM.panY=0; CAM.zoom=Math.max(CAM.zoom,2); }
+    else { CAM.pivot=null; CAM.panX=0; CAM.panY=0; }
+    sync(); draw3D(); });
+  // scroll zooms toward the point under the cursor
   svg.addEventListener('wheel',e=>{ e.preventDefault();
-    CAM.zoom=Math.max(0.4,Math.min(4,CAM.zoom*(e.deltaY<0?1.12:1/1.12))); sync(); draw3D(); },{passive:false});
+    const {r,s}=vb(), mx=(e.clientX-r.left)*s, my=(e.clientY-r.top)*s;
+    const z0=CAM.zoom, z1=Math.max(0.4,Math.min(20,z0*(e.deltaY<0?1.15:1/1.15))), f=z1/z0;
+    const Ox=600+CAM.panX, Oy=310+CAM.panY;
+    CAM.panX+=(mx-Ox)*(1-f); CAM.panY+=(my-Oy)*(1-f); CAM.zoom=z1; sync(); draw3D(); },{passive:false});
 }
 
 /* ============================================================
